@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Glasslake Dusk: one mountain lake, one day from dawn to nightfall, ten kinds of fish. Hold to cast, strike when the bobber dives, read the fight, sell the bucket, buy better gear.">
+<meta name="theme-color" content="#10182e">
+<title>Glasslake Dusk — a day of fishing</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; user-select: none; -webkit-user-select: none;
+    background: linear-gradient(180deg, #55457e 0%, #2c3550 55%, #10182e 100%); }
+  body { display: grid; place-items: center; }
+  #game {
+    display: block; touch-action: none; cursor: pointer;
+    width: min(100vw, calc(100vh * 16 / 9));
+    height: min(100vh, calc(100vw * 9 / 16));
+  }
+  #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+</style>
+</head>
+<body>
+<canvas id="game" aria-label="Glasslake Dusk: hold to charge a cast, release to throw, strike when the bobber dives, then reel while the fish rests and give line when it runs">Glasslake Dusk needs a browser with canvas support to play.</canvas>
+<p id="status" role="status" aria-live="polite"></p>
+<noscript><p style="color:#ffe9c4;font-family:sans-serif">Glasslake Dusk is a JavaScript canvas game — enable JavaScript to fish.</p></noscript>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
