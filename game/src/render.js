@@ -18,10 +18,10 @@ function text(ctx, s, x, y, size, color, align = 'left', weight = 700) {
   ctx.fillStyle = color;
   ctx.fillText(s, x, y);
 }
-function panel(ctx, x, y, w, h, r = 14) {
+function panel(ctx, x, y, w, h, r = 14, alpha = 0.88) {
   ctx.beginPath();
   ctx.roundRect(x, y, w, h, r);
-  ctx.fillStyle = 'rgba(16,24,38,0.88)'; ctx.fill();
+  ctx.fillStyle = `rgba(16,24,38,${alpha})`; ctx.fill();
   ctx.strokeStyle = 'rgba(255,214,150,0.35)'; ctx.lineWidth = 1.5; ctx.stroke();
 }
 
@@ -75,6 +75,7 @@ export function drawScene(ctx, g) {
   drawAnglerAndRod(ctx, g);
   drawLineBobberFish(ctx, g);
   drawParticles(ctx, g);
+  drawWeather(ctx, g);
   ctx.restore();
 
   if (g.mode === 'menu') { drawMenu(ctx, g); return; }
@@ -253,6 +254,7 @@ function drawUnderwaterLife(ctx, g) {
 
 function drawRipples(ctx, g) {
   for (const r of g.ripples) {
+    if (r.age < 0) continue;
     const p = r.age / r.life;
     ctx.strokeStyle = `rgba(255,255,255,${0.55 * (1 - p)})`;
     ctx.lineWidth = 2.2;
@@ -484,6 +486,45 @@ function drawParticles(ctx, g) {
   ctx.globalAlpha = 1;
 }
 
+// Weather you can see: rain streaks slanting into the lake with
+// rings where drops land, or mist bands drifting over the water.
+// It is not decoration — rain and mist bend the bite table.
+function drawWeather(ctx, g) {
+  if (!g.weather || g.weather.id === 'clear') return;
+  if (g.weather.id === 'rain') {
+    ctx.fillStyle = 'rgba(24,36,56,0.16)'; ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = 'rgba(205,228,248,0.55)'; ctx.lineWidth = 2; ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let i = 0; i < 150; i++) {
+      const x = (i * 173.3 + g.t * 260) % (W + 120) - 60;
+      const y = (i * 211.7 + g.t * 640) % (WL + 130);
+      ctx.moveTo(x, y); ctx.lineTo(x - 7, y + 26);
+    }
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.4)'; ctx.lineWidth = 1.8;
+    for (let i = 0; i < 26; i++) {
+      const x = (i * 271.9) % W;
+      const p = (g.t * 1.7 + i * 0.37) % 1;
+      ctx.globalAlpha = 0.5 * (1 - p);
+      ctx.beginPath();
+      ctx.ellipse(x, WL + 8 + (i % 5) * 26, 6 + p * 26, (6 + p * 26) * 0.3, 0, 0, 7);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  } else if (g.weather.id === 'mist') {
+    for (let i = 0; i < 5; i++) {
+      const y = WL - 96 + i * 44;
+      const drift = Math.sin(g.t * 0.22 + i * 1.7) * 60;
+      const grad = ctx.createLinearGradient(0, y - 30, 0, y + 30);
+      grad.addColorStop(0, 'rgba(226,236,244,0)');
+      grad.addColorStop(0.5, `rgba(226,236,244,${0.36 - i * 0.035})`);
+      grad.addColorStop(1, 'rgba(226,236,244,0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(-80 + drift, y - 30, W + 160, 60);
+    }
+  }
+}
+
 function fmtHour(hour) {
   const h = Math.floor(hour), m = Math.floor((hour - h) * 60);
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
@@ -494,8 +535,10 @@ function drawHud(ctx, g) {
   ctx.fillRect(0, 0, W, 56);
   ctx.fillStyle = 'rgba(255,214,150,0.5)'; ctx.fillRect(0, 56, W, 2);
   const phase = PHASE_NAMES[phaseIndex(g.hour)];
-  text(ctx, `Day ${g.day}   ${fmtHour(g.hour)}  ${phase}`, 22, 29, 25, '#ffe9c4');
-  text(ctx, SPOTS[g.spotIdx].name, 392, 29, 25, '#bfe0f2');
+  const wx = g.weather && g.weather.id !== 'clear' ? ` · ${g.weather.name}` : '';
+  text(ctx, `Day ${g.day}   ${fmtHour(g.hour)}  ${phase}${wx}`, 22, 29, 25,
+    g.weather && g.weather.id === 'rain' ? '#bfe0f2' : '#ffe9c4');
+  text(ctx, SPOTS[g.spotIdx].name, 368, 29, 25, '#bfe0f2');
   const totalKg = g.catches.reduce((s, c) => s + c.kg, 0);
   const unsold = g.catches.reduce((s, c) => s + c.value, 0);
   text(ctx, `Fish caught: ${g.catches.length}`, 612, 29, 25, '#f2e8d5');
@@ -553,50 +596,96 @@ function drawPowerMeter(ctx, g) {
 
 function drawFightMeters(ctx, g) {
   const f = g.fight;
-  const x = 430, y = 128, w = 460;
-  panel(ctx, x - 18, y - 52, w + 36, 164);
-  text(ctx, `${f.species.name} on the line!`, x + w / 2, y - 28, 26,
-    isRare(f.species) ? '#ffd23a' : '#ffe9c4', 'center');
+  // Slimmer and more transparent than v1: the lake and the fish
+  // stay the picture, the meter just annotates them.
+  const w = 436, x = W / 2 - w / 2, y = 64, h = 176;
+  panel(ctx, x, y, w, h, 14, 0.76);
+  text(ctx, `${f.species.name} on the line!`, W / 2, y + 26, 25,
+    isRare(f.species) ? '#ffd23a' : '#ffe9c4', 'center', 900);
+  const barX = x + 116, barW = w - 204;   // room for the SNAP pill at the bar's end
   // tension bar with the line's breaking zone
-  text(ctx, 'TENSION', x, y + 2, 17, '#f2e8d5');
+  text(ctx, 'TENSION', x + 16, y + 58, 16, '#f2e8d5');
   const cap = GEAR.line[g.gear.line].tensionCap;
-  ctx.fillStyle = 'rgba(255,255,255,0.16)'; ctx.fillRect(x + 104, y - 10, w - 104, 24);
-  const tw = (w - 104) * Math.min(1, f.tension);
+  ctx.fillStyle = 'rgba(255,255,255,0.16)'; ctx.fillRect(barX, y + 47, barW, 22);
+  // the snap zone itself, hatched red past the cap marker
+  ctx.fillStyle = 'rgba(226,58,46,0.45)';
+  ctx.fillRect(barX + barW * cap, y + 47, barW * (1 - cap), 22);
+  const tw = barW * Math.min(1, f.tension);
   ctx.fillStyle = f.tension > cap ? '#e23a2e' : f.tension > cap * 0.75 ? '#ffb347' : '#7ac47a';
-  ctx.fillRect(x + 104, y - 10, tw, 24);
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(x + 104 + (w - 104) * cap - 2, y - 15, 4, 34);
-  text(ctx, 'snap', x + 104 + (w - 104) * cap, y + 26, 15, '#ff9a8a', 'center');
-  // distance bar: fish icon swimming toward the dock
-  text(ctx, 'DISTANCE', x, y + 52, 17, '#f2e8d5');
-  ctx.fillStyle = 'rgba(255,255,255,0.16)'; ctx.fillRect(x + 104, y + 40, w - 104, 20);
-  ctx.fillStyle = '#5fa8d3'; ctx.fillRect(x + 104, y + 40, (w - 104) * (1 - f.distance), 20);
-  drawFish(ctx, f.species.id, x + 104 + (w - 104) * f.distance, y + 50, 58, -1, g.t, 0);
+  ctx.fillRect(barX, y + 47, tw, 22);
+  const capX = barX + barW * cap;
+  ctx.fillStyle = '#ffffff'; ctx.fillRect(capX - 2, y + 42, 4, 32);
+  // SNAP as a bold pill riding the cap marker — readable at
+  // contact-sheet size, not a footnote under the bar.
+  const pillW = 62;
+  ctx.beginPath(); ctx.roundRect(barX + barW + 8, y + 46, pillW, 24, 8);
+  ctx.fillStyle = f.tension > cap ? '#e23a2e' : 'rgba(120,32,24,0.92)'; ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.65)'; ctx.lineWidth = 1.5; ctx.stroke();
+  text(ctx, 'SNAP', barX + barW + 8 + pillW / 2, y + 59, 16, '#ffffff', 'center', 900);
+  // distance bar: the fish icon rides ABOVE the track on a tick,
+  // swimming toward the dock, instead of smearing across the fill
+  text(ctx, 'DISTANCE', x + 16, y + 112, 16, '#f2e8d5');
+  ctx.fillStyle = 'rgba(255,255,255,0.16)'; ctx.fillRect(barX, y + 102, barW, 18);
+  ctx.fillStyle = '#5fa8d3'; ctx.fillRect(barX, y + 102, barW * (1 - f.distance), 18);
+  const fishTickX = barX + barW * f.distance;
+  ctx.fillStyle = '#ffffff'; ctx.fillRect(fishTickX - 1.5, y + 98, 3, 26);
+  drawFish(ctx, f.species.id, fishTickX, y + 90, 46, -1, g.t, 0);
   const stateText = { calm: 'It is tiring… reel!', run: 'IT RUNS! Let go!', dive: 'It dives deep! Ease off!' }[f.state];
-  text(ctx, stateText, x + w / 2, y + 78, 21, f.state === 'calm' ? '#a8e6a8' : '#ffb347', 'center');
-  text(ctx, FIGHT_TELLS[f.species.fight], x + w / 2, y + 102, 16, '#a8c8d8', 'center', 600);
+  text(ctx, stateText, W / 2, y + 138, 20, f.state === 'calm' ? '#a8e6a8' : '#ffb347', 'center', 900);
+  text(ctx, FIGHT_TELLS[f.species.fight], W / 2, y + 160, 15, '#a8c8d8', 'center', 600);
 }
 
 function drawBiteCue(ctx, g) {
   const b = g.bobber;
-  const bounce = Math.abs(Math.sin(g.t * 10)) * 10;
-  ctx.fillStyle = '#e23a2e';
-  ctx.beginPath(); ctx.arc(b.x, b.y - 86 - bounce, 30, 0, 7); ctx.fill();
-  ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3.5; ctx.stroke();
-  text(ctx, '!', b.x, b.y - 84 - bounce, 42, '#ffffff', 'center', 900);
-  ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 3;
+  // The fish itself, rising under the bobber as a dark silhouette —
+  // you see what is about to take the bait, not just a marker.
+  if (g.bitingSpecies) {
+    ctx.save();
+    ctx.translate(b.x - 10, WL + 64);
+    ctx.rotate(-0.32);
+    ctx.translate(-(b.x - 10), -(WL + 64));
+    drawFish(ctx, g.bitingSpecies.id, b.x - 10, WL + 64, 210, 1, g.t, 0.72);
+    ctx.restore();
+  }
+  // expanding rings where the bobber was dragged under
+  ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 3.5;
   for (let i = 0; i < 3; i++) {
-    const r = 24 + ((g.t * 90 + i * 26) % 78);
-    ctx.globalAlpha = 1 - r / 110;
+    const r = 30 + ((g.t * 110 + i * 34) % 102);
+    ctx.globalAlpha = Math.max(0, 1 - r / 140);
     ctx.beginPath(); ctx.ellipse(b.x, WL + 4, r, r * 0.3, 0, 0, 7); ctx.stroke();
   }
   ctx.globalAlpha = 1;
+  // STRIKE! — the word the whole game turns on, big enough to
+  // read in a thumbnail, pulsing with the shrinking window.
+  const pulse = 1 + Math.sin(g.t * 14) * 0.05;
+  ctx.save();
+  ctx.translate(b.x, b.y - 168);
+  ctx.scale(pulse, pulse);
+  ctx.font = `900 76px ${FONT}`;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = 'rgba(90,16,10,0.95)'; ctx.lineWidth = 14;
+  ctx.strokeText('STRIKE!', 0, 0);
+  ctx.fillStyle = '#ffd23a';
+  ctx.fillText('STRIKE!', 0, 0);
+  ctx.restore();
+  const bounce = Math.abs(Math.sin(g.t * 10)) * 10;
+  ctx.fillStyle = '#e23a2e';
+  ctx.beginPath(); ctx.arc(b.x, b.y - 86 - bounce, 32, 0, 7); ctx.fill();
+  ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 4; ctx.stroke();
+  text(ctx, '!', b.x, b.y - 84 - bounce, 46, '#ffffff', 'center', 900);
 }
 
 function drawCatchCard(ctx, g) {
   const c = g.lastCatch;
-  const w = 560, h = 330, x = W / 2 - w / 2, y = 120;
-  panel(ctx, x, y, w, h, 20);
+  const w = 580, h = 344, x = W / 2 - w / 2, y = 112;
+  // The card lands like the fish did: a quick overshoot scale-in
+  // with droplets still falling off the portrait.
+  const age = Math.min(1, (g.t - (g.caughtAt || 0)) / 0.38);
+  const scale = 0.9 + 0.13 * age - 0.03 * age * age;
+  ctx.save();
+  ctx.translate(W / 2, y + h / 2); ctx.scale(scale, scale); ctx.translate(-W / 2, -(y + h / 2));
+  panel(ctx, x, y, w, h, 20, 0.92);
   const rare = isRare(c.species);
   text(ctx, rare ? '★ RARE CATCH! ★' : 'Caught!', W / 2, y + 42, 36, rare ? '#ffd23a' : '#ffe9c4', 'center', 900);
   // watery backdrop behind the portrait
@@ -604,31 +693,38 @@ function drawCatchCard(ctx, g) {
   grad.addColorStop(0, 'rgba(95,168,211,0.35)'); grad.addColorStop(1, 'rgba(29,78,110,0.55)');
   ctx.fillStyle = grad;
   ctx.beginPath(); ctx.roundRect(x + 30, y + 70, w - 60, 168, 14); ctx.fill();
-  drawFish(ctx, c.species.id, W / 2, y + 154, Math.min(430, fishPixels(c.kg) * 1.25), 1, g.t, 0);
+  drawFish(ctx, c.species.id, W / 2, y + 154, Math.min(450, fishPixels(c.kg) * 1.32), 1, g.t, 0);
+  ctx.fillStyle = 'rgba(234,246,255,0.85)';
+  for (let i = 0; i < 26; i++) {
+    const dx = W / 2 + Math.sin(i * 12.9) * 210;
+    const dy = y + 96 + ((i * 53.7 + g.t * 130) % 128);
+    ctx.beginPath(); ctx.arc(dx, dy, 2.6, 0, 7); ctx.fill();
+  }
   text(ctx, c.species.name, W / 2, y + 268, 34, '#ffffff', 'center', 900);
   text(ctx, `${c.kg.toFixed(2)} kg   ·   worth ${c.value} coins   ·   fish #${g.catches.length} today`,
-    W / 2, y + 304, 22, '#bfe0f2', 'center');
+    W / 2, y + 312, 23, '#bfe0f2', 'center', 900);
+  ctx.restore();
 }
 
 function drawLogPanel(ctx, g) {
-  const w = 372, x = W - w - 22, y = 168, h = 430;
-  panel(ctx, x, y, w, h, 16);
-  text(ctx, "Today's Catch Log", x + w / 2, y + 32, 27, '#ffe9c4', 'center', 900);
+  const w = 340, x = W - w - 18, y = 166, h = 394;
+  panel(ctx, x, y, w, h, 16, 0.8);
+  text(ctx, "Today's Catch Log", x + w / 2, y + 30, 26, '#ffe9c4', 'center', 900);
   const totalKg = g.catches.reduce((s, c) => s + c.kg, 0);
   const totalVal = g.catches.reduce((s, c) => s + c.value, 0);
   text(ctx, `${g.catches.length} fish · ${totalKg.toFixed(1)} kg · ${totalVal} coins in bucket`,
-    x + w / 2, y + 64, 19, '#bfe0f2', 'center');
+    x + w / 2, y + 60, 18, '#bfe0f2', 'center');
   if (g.catches.length === 0) {
     text(ctx, 'Nothing yet. The lake is patient.', x + w / 2, y + 130, 20, '#a8b8c8', 'center');
     return;
   }
   const rows = g.catches.slice(-7).reverse();
   rows.forEach((c, i) => {
-    const ry = y + 104 + i * 46;
-    if (i % 2 === 0) { ctx.fillStyle = 'rgba(255,255,255,0.06)'; ctx.fillRect(x + 14, ry - 20, w - 28, 42); }
-    drawFish(ctx, c.species.id, x + 52, ry, 64, 1, g.t + i, 0);
-    text(ctx, c.species.name, x + 104, ry - 8, 20, isRare(c.species) ? '#ffd23a' : '#f2e8d5');
-    text(ctx, `${c.kg.toFixed(2)} kg · ${c.value} coins · ${fmtHour(c.hour)}`, x + 104, ry + 14, 16, '#a8c8d8');
+    const ry = y + 98 + i * 42;
+    if (i % 2 === 0) { ctx.fillStyle = 'rgba(255,255,255,0.06)'; ctx.fillRect(x + 12, ry - 19, w - 24, 40); }
+    drawFish(ctx, c.species.id, x + 48, ry, 58, 1, g.t + i, 0);
+    text(ctx, c.species.name, x + 94, ry - 8, 19, isRare(c.species) ? '#ffd23a' : '#f2e8d5');
+    text(ctx, `${c.kg.toFixed(2)} kg · ${c.value} coins · ${fmtHour(c.hour)}`, x + 94, ry + 13, 15, '#a8c8d8');
   });
 }
 

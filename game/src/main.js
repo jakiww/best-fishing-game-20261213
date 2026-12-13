@@ -4,7 +4,7 @@
 // sit in the red. Spots and hours decide what bites; gear
 // decides how far you reach and how much the line forgives.
 
-import { VIEW, DAY, SPOTS, GEAR, SPECIES, phaseIndex } from './config.js';
+import { VIEW, DAY, SPOTS, GEAR, SPECIES, WEATHER, phaseIndex } from './config.js';
 import { makeRng } from './rng.js';
 import { pickBitingFish, biteWaitSeconds, rollWeightKg, catchValue, isRare } from './world.js';
 import { drawScene, layoutButtons, castX } from './render.js';
@@ -38,6 +38,7 @@ const g = {
   bobber: { x: 0, y: 0, fromX: 0, fromY: 0, toX: 0, flyT: 0 },
   biteTimer: 0, biteWindow: 0, bitingSpecies: null, misses: 0, nibble: false, nibbleT: 0,
   fight: null, message: null, pointer: { x: 0, y: 0 },
+  weather: WEATHER.clear, weatherT: 150, caughtAt: 0,
   particles: [], ripples: [], shadows: [],
   suppressAction: false, rippleT: 0, reelTickT: 0,
 };
@@ -87,14 +88,14 @@ function landBobber() {
   g.bobber.y = VIEW.waterline - 2;
   splash(g.bobber.x, VIEW.waterline, 14);
   sfx.splash(false);
-  g.biteTimer = biteWaitSeconds(rng, spot(), phaseIndex(g.hour), g.castFraction, bait());
+  g.biteTimer = biteWaitSeconds(rng, spot(), phaseIndex(g.hour), g.castFraction, bait(), g.weather);
   const depthNote = g.castFraction >= spot().reach ? 'Good water. Now wait…' : 'Short cast — shallower than this spot likes.';
   say(depthNote, 2.2);
 }
 function startBite() {
-  g.bitingSpecies = pickBitingFish(rng, spot(), phaseIndex(g.hour), g.castFraction, bait());
+  g.bitingSpecies = pickBitingFish(rng, spot(), phaseIndex(g.hour), g.castFraction, bait(), g.weather);
   if (!g.bitingSpecies) {           // dead water: nothing down there
-    g.biteTimer = biteWaitSeconds(rng, spot(), phaseIndex(g.hour), g.castFraction, bait());
+    g.biteTimer = biteWaitSeconds(rng, spot(), phaseIndex(g.hour), g.castFraction, bait(), g.weather);
     say('Nothing stirs here. Try another spot or hour.', 2.6);
     return;
   }
@@ -131,12 +132,14 @@ function landFish() {
   };
   g.catches.push(entry);
   g.lastCatch = entry;
-  g.mode = 'caught'; g.fight = null;
+  g.mode = 'caught'; g.fight = null; g.caughtAt = g.t;
   // The landing has weight: shake, splash and a second splash ring
   // all scale with the fish, so a sturgeon thumps and a bluegill plips.
-  g.shake = Math.min(10, 3 + f.kg * 0.8);
-  splash(392, VIEW.waterline, Math.round(22 + f.kg * 4), '#eaf6ff', 1.3 + Math.min(0.9, f.kg * 0.12));
+  g.shake = Math.min(12, 3 + f.kg * 0.9);
+  splash(392, VIEW.waterline, Math.round(30 + f.kg * 5), '#eaf6ff', 1.45 + Math.min(1, f.kg * 0.13));
+  splash(392, VIEW.waterline - 26, Math.round(14 + f.kg * 2), isRare(f.species) ? '#ffd23a' : '#bfe0f2', 1.1);
   g.ripples.push({ x: 392, y: VIEW.waterline + 4, age: 0, life: 1.6, max: 90 + f.kg * 8 });
+  g.ripples.push({ x: 392, y: VIEW.waterline + 5, age: -0.25, life: 1.9, max: 140 + f.kg * 10 });
   sfx.splash(true);
   sfx.catchJingle(isRare(f.species));
   announce(`Caught a ${f.species.name}, ${f.kg.toFixed(2)} kilograms. Fish number ${g.catches.length} today.`);
@@ -214,6 +217,7 @@ function nextDay() {
   const unsold = g.catches.reduce((s, c) => s + c.value, 0);
   g.coins += unsold;
   g.catches = []; g.lastCatch = null;
+  g.weather = WEATHER.clear; g.weatherT = 180;
   g.day += 1; g.hour = DAY.startHour + 0.4;
   g.mode = 'idle';
   say(unsold > 0 ? `Dawn. Yesterday's fish sold for ${unsold} coins.` : 'Dawn over Glasslake.', 3);
@@ -300,6 +304,17 @@ function update(dt) {
   if (g.mode !== 'menu' && g.mode !== 'dayEnd') {
     g.hour += dt * DAY.minutesPerSecond / 60;
     if (g.hour >= DAY.endHour && g.mode !== 'reeling' && g.mode !== 'bite') { endDay(); return; }
+    // weather spells: a few minutes of rain or mist, then it moves on
+    g.weatherT -= dt;
+    if (g.weatherT <= 0) {
+      const roll = rng.next();
+      g.weather = g.weather.id === 'clear'
+        ? (roll < 0.55 ? WEATHER.rain : WEATHER.mist)
+        : WEATHER.clear;
+      g.weatherT = g.weather.id === 'clear' ? rng.range(120, 240) : rng.range(75, 150);
+      if (g.mode !== 'reeling' && g.mode !== 'bite') say(g.weather.announce, 3.2);
+      announce(g.weather.announce);
+    }
   }
 
   switch (g.mode) {
@@ -371,7 +386,7 @@ function update(dt) {
   }
 }
 
-// ---- staged scenes for screenshots (?shot=cover|reel|shop|menu) ----
+// ---- staged scenes for screenshots (?shot=cover|reel|shop|strike|menu) ----
 // Pre-age staged splash particles so droplets hang mid-air in the
 // frame instead of clustering at their spawn point.
 function ageParticles(seconds) {
@@ -391,7 +406,7 @@ function stageShot(name) {
   if (name === 'menu') { g.hour = 18.15; g.mode = 'menu'; }
   if (name === 'cover') {
     g.hour = 18.55; g.spotIdx = 1; g.coins = 145; g.gear = { rod: 1, line: 1, bait: 1 };
-    g.catches = [mk('bluegill', 0.42, 6.4), mk('perch', 0.71, 8.2), mk('trout', 1.64, 9.1),
+    g.catches = [mk('sturgeon', 7.84, 6.4), mk('perch', 0.71, 8.2), mk('trout', 1.64, 9.1),
                  mk('sunfish', 0.31, 12.6), mk('bass', 2.87, 17.9), mk('perch', 0.55, 18.2),
                  mk('koi', 1.92, 18.4)];
     g.mode = 'reeling'; g.panel = 'log';
@@ -420,6 +435,24 @@ function stageShot(name) {
                 snapT: 0, stamina: 0.8 };
     splash(812, VIEW.waterline, 18, '#eaf6ff', 1.2);
     ageParticles(0.3);
+  }
+  if (name === 'strike') {
+    // The bite itself, at night in a rain shower: bobber dragged
+    // under, a Moon Eel's silhouette rising beneath it, and the
+    // one word the whole game turns on.
+    g.hour = 20.7; g.spotIdx = 2; g.coins = 196; g.gear = { rod: 2, line: 1, bait: 2 };
+    g.weather = WEATHER.rain;
+    g.catches = [mk('bass', 2.4, 18.1), mk('catfish', 3.9, 19.3), mk('koi', 1.7, 20.1),
+                 mk('perch', 0.62, 20.4)];
+    g.mode = 'bite';
+    g.bitingSpecies = SPECIES.find((s) => s.id === 'eel');
+    g.castFraction = 0.92;
+    g.bobber = { x: 836, y: VIEW.waterline - 2, fromX: 452, fromY: VIEW.waterline - 252,
+                 toX: 836, flyT: 1 };
+    splash(836, VIEW.waterline, 26, '#eaf6ff', 1.5);
+    ageParticles(0.22);
+    g.ripples.push({ x: 836, y: VIEW.waterline + 4, age: 0.3, life: 1.4, max: 120 });
+    g.ripples.push({ x: 836, y: VIEW.waterline + 5, age: 0.75, life: 1.6, max: 170 });
   }
   if (name === 'shop') {
     g.hour = 6.35; g.spotIdx = 0; g.coins = 320; g.gear = { rod: 1, line: 1, bait: 0 };

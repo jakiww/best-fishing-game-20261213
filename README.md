@@ -21,9 +21,13 @@ reach it.
 - **Cast** — hold `SPACE` or the mouse to charge, release to throw.
   The white marker on the power meter is where the spot's good water starts;
   a short cast fishes shallower than the spot promises.
-- **Strike** — nibbles are teases. When the bobber dives and the red `!`
-  pops, press fast. Strike early and you spook it; strike late twice and
-  it drifts off.
+- **Strike** — nibbles are teases. When the bobber dives, the fish's
+  silhouette rises under it and **STRIKE!** fills the frame: press fast.
+  Strike early and you spook it; strike late twice and it drifts off.
+- **Weather** — rain showers and mist roll over the lake in spells.
+  Rain wakes everything up (faster bites, bolder rare fish); mist slows
+  the panfish but coaxes the old, rare things up from the deep. The
+  HUD names the weather while it lasts.
 - **Fight** — hold to reel while the fish rests, **let go when it runs or
   dives**. Tension climbs while you hold against a fighting fish; sit in
   the red past your line's limit and it snaps. Mashing loses fish —

@@ -52,7 +52,9 @@ export function effectiveDepth(spot, castFraction) {
 
 // Weighted species table for this exact cast. Returns null when
 // nothing down there is interested (a dead cast in dead water).
-export function biteTable(spot, phase, castFraction, bait) {
+// Weather bends the rare end of the table: rain and mist both
+// bring the shy, valuable fish up to feed.
+export function biteTable(spot, phase, castFraction, bait, weather) {
   const depth = effectiveDepth(spot, castFraction);
   const rows = [];
   for (const sp of SPECIES) {
@@ -64,23 +66,23 @@ export function biteTable(spot, phase, castFraction, bait) {
                    : 1;
     if (depthFit <= 0.02) continue;
     let w = sp.rarity * active * depthFit;
-    if (sp.rarity < 0.2) w *= bait.rareBoost;      // rare fish notice good bait
+    if (sp.rarity < 0.2) w *= bait.rareBoost * (weather ? weather.rareBoost : 1);
     rows.push({ sp, w });
   }
   return rows;
 }
 
-export function pickBitingFish(rng, spot, phase, castFraction, bait) {
-  const row = rng.weighted(biteTable(spot, phase, castFraction, bait));
+export function pickBitingFish(rng, spot, phase, castFraction, bait, weather) {
+  const row = rng.weighted(biteTable(spot, phase, castFraction, bait, weather));
   return row ? row.sp : null;
 }
 
-// Seconds until something bites: livelier water and better bait
-// shorten the wait; a cast that fell short of the spot stretches it.
-export function biteWaitSeconds(rng, spot, phase, castFraction, bait) {
-  const rows = biteTable(spot, phase, castFraction, bait);
+// Seconds until something bites: livelier water, better bait and
+// a rain shower shorten the wait; a short cast stretches it.
+export function biteWaitSeconds(rng, spot, phase, castFraction, bait, weather) {
+  const rows = biteTable(spot, phase, castFraction, bait, weather);
   const life = rows.reduce((s, r) => s + r.w, 0);
-  const base = 9 / Math.max(0.25, life) / bait.biteSpeed;
+  const base = 9 / Math.max(0.25, life) / bait.biteSpeed / (weather ? weather.biteSpeed : 1);
   return Math.min(16, Math.max(1.6, base * rng.range(0.55, 1.5)));
 }
 

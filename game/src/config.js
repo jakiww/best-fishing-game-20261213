@@ -44,6 +44,19 @@ export const SPECIES = [
     activity: [0.7, 1.0, 1.0, 0.7, 0.1], fight: 'steady', strength: 0.2,  rarity: 0.95 },
 ];
 
+// Weather rolls over the lake in spells. Rain wakes the whole
+// lake up — bites come faster and rare fish feed boldly. Mist
+// slows the panfish down but coaxes the old, rare things up
+// from the deep. Reading the sky is part of reading the water.
+export const WEATHER = {
+  clear: { id: 'clear', name: 'Clear', biteSpeed: 1.0,  rareBoost: 1.0,
+           announce: 'The sky clears over Glasslake.' },
+  rain:  { id: 'rain',  name: 'Rain',  biteSpeed: 1.4,  rareBoost: 1.35,
+           announce: 'A rain shower rolls in — the lake wakes up!' },
+  mist:  { id: 'mist',  name: 'Mist',  biteSpeed: 0.88, rareBoost: 1.7,
+           announce: 'Mist creeps over the water. Something old may rise…' },
+};
+
 // Gear tiers. Each line of gear changes something you can feel:
 // rods cast farther, line forgives more tension, bait bites sooner
 // and tempts rarer fish.
